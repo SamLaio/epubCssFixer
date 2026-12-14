@@ -97,6 +97,7 @@ function splitSwallowedDeclaration(property, value) {
 function repairDeclarationProperty(property, value, atruleName = null) {
   const prop = property.toLowerCase();
   if (prop === "valign" && /^(?:top|middle|bottom|baseline)(?:\s*!important)?$/i.test(value.trim())) return "vertical-align";
+  if (prop === "verticle-align") return "vertical-align";
   if (prop === "font-variantion-setting") return "font-variation-settings";
   if (prop === "dispaly") return "display";
   if (prop === "ont-family") return "font-family";
@@ -142,6 +143,19 @@ function repairDeclarationValue(property, value, atruleName = null) {
   const important = value.match(/\s*!important\s*$/i)?.[0] || "";
   const raw = important ? value.slice(0, -important.length).trim() : value;
   const lower = raw.toLowerCase();
+  // 僅合併完整單一長度中誤插的空白；原值無效、候選合法才採用。
+  const spacedLength = /^([+-]?(?:\d+(?:\.\d+)?|\.\d+))\s+(em|rem|px|pt|pc|in|cm|mm|q|ex|ch|lh|rlh|vw|vh|vi|vb|vmin|vmax|%)$/i.exec(raw);
+  if (spacedLength && !prop.startsWith("-")) {
+    const candidate = spacedLength[1] + spacedLength[2];
+    let invalidOriginal = true;
+    try { invalidOriginal = Boolean(validateDeclaration(prop, csstree.parse(raw, { context: "value" }), atruleName)); }
+    catch { /* 百分號前空白可能直接造成解析錯誤，仍須驗證完整候選。 */ }
+    if (invalidOriginal && !validateDeclaration(prop, csstree.parse(candidate, { context: "value" }), atruleName)) return candidate + important;
+  }
+  if (prop === "src" && atruleName === "font-face" && /,\s*(?:none|gfont|mfont)\s*$/i.test(raw)) {
+    const candidate = raw.replace(/,\s*(?:none|gfont|mfont)\s*$/i, "");
+    if (!validateDeclaration(prop, csstree.parse(candidate, { context: "value" }), atruleName)) return candidate + important;
+  }
   if (prop === "writing-mode" && lower === "tb-lr") return "vertical-lr" + important;
   if ((prop === "line-height" && lower === "auto") ||
       (prop === "font-weight" && lower === "none" && atruleName !== "font-face") ||
@@ -474,6 +488,25 @@ export function fixCss(css, options = {}) {
     let previousEnd = 0;
     let inDesignSection = false;
     ast.children.forEach((node, item) => {
+      // 僅展開 :root 中純 class 規則，保留巢狀語意及 specificity。
+      if (node.type === "Rule" && csstree.generate(node.prelude) === ":root" &&
+          node.block.children.size === 1 && node.block.children.first.type === "Raw") {
+        const raw = node.block.children.first.value;
+        try {
+          const nested = csstree.parse(raw);
+          const rules = nested.children.toArray();
+          if (rules.length && analyzeCss(raw).ok && rules.every(rule =>
+            rule.type === "Rule" && rule.prelude.type === "SelectorList" &&
+            rule.prelude.children.toArray().every(selector => selector.children.first?.type === "ClassSelector"))) {
+            for (const rule of rules) {
+              const selector = rule.prelude.children.toArray().map(part => `:root ${csstree.generate(part)}`).join(",");
+              rule.prelude = csstree.parse(selector, { context: "selectorList" });
+              ast.children.insertData(rule, item);
+            }
+            inDesignRules.push(item);
+          }
+        } catch { /* 非完整且可驗證的規則仍保留並回報。 */ }
+      }
       const preceding = source.slice(previousEnd, node.loc.start.offset);
       const comments = [...preceding.matchAll(/\/\*[\s\S]*?\*\//g)];
       if (comments.length) inDesignSection = /^\/\*\s*[\[【［]\s*InDesign\s*專用[^*]*[\]】］]\s*\*\/$/i.test(comments.at(-1)[0]);
@@ -493,8 +526,23 @@ export function fixCss(css, options = {}) {
     for (const item of inDesignRules) ast.children.remove(item);
     csstree.walk(ast, {
       enter(node, item, list) {
+        if (node.type === "Raw" && this.block?.children === list && !this.declaration && /^\s*text\s*;?\s*$/.test(node.value)) {
+          list.remove(item);
+          return;
+        }
         // 錯置優先權會令整條字型宣告成為 Raw；仍共用相同驗證後修復。
         if (node.type === "Raw" && this.block?.children === list && !this.declaration) {
+          const missingColon = /^\s*((?:margin|padding)(?:-(?:top|right|bottom|left))?)\s+([^;:{}]+);?\s*$/i.exec(node.value);
+          if (missingColon) {
+            try {
+              const candidate = csstree.parse(`${missingColon[1]}:${missingColon[2]}`, { context: "declaration" });
+              if (!validateDeclaration(candidate.property, candidate.value, this.atrule?.name?.toLowerCase())) {
+                list.insertData(candidate, item);
+                list.remove(item);
+                return;
+              }
+            } catch { /* 無法完整驗證時保留原錯誤，不猜測值。 */ }
+          }
           const orphan = /^\s*(background-\s*[\r\n]+\s*border-radius)\s*:\s*([^;]+);?\s*$/i.exec(node.value);
           if (orphan && repairDeclarationProperty(orphan[1], orphan[2]) === "border-radius") {
             list.insertData(csstree.parse(`border-radius:${orphan[2]}`, { context: "declaration" }), item);
