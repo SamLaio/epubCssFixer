@@ -8,7 +8,6 @@ const DENIED_PROPERTY_VALUES = new Map([
 ]);
 const UNSAFE_URL_RE = /url\(\s*(['"]?)(?:https?:\/\/|file:|res:\/)[^)]+\1\s*\)/i;
 const UNSAFE_IMPORT_RE = /@import\s+(?:url\(\s*(['"]?)(?:https?:\/\/|file:|res:\/)[^)]+\1\s*\)|(['"])(?:https?:\/\/|file:|res:\/).*?\2|(?:https?:\/\/|file:|res:\/)[^;]+)[^;]*;/gi;
-const ENTITY_FRAGMENT_RE = /&(?:#[0-9]+|#x[0-9a-f]+|[a-z][a-z0-9]+);?/i;
 // css-tree 尚未收錄的 CSS Text 4 屬性仍須驗證值，不豁免未知宣告。
 const TEXT4_SYNTAX = {
   "hyphenate-limit-lines": "no-limit | <integer [0,∞]>",
@@ -52,6 +51,13 @@ function hasUnsafeUrl(value) {
   return UNSAFE_URL_RE.test(value);
 }
 
+function needsFallback(ast) {
+  const parts = ast.children.toArray();
+  return !parts.some((part, i) => part.type === "Function" ||
+    (part.type === "Identifier" && (!i || parts[i-1].value === ",") &&
+      (i === parts.length-1 || parts[i+1].value === ",") &&
+      /^(inherit|initial|unset|revert|revert-layer|serif|sans-serif|monospace|cursive|fantasy|system-ui|ui-serif|ui-sans-serif|ui-monospace|ui-rounded|math|emoji|fangsong)$/i.test(part.name)));
+}
 function validateDeclaration(property, valueAst, atruleName = null) {
   const prop = property.toLowerCase();
   if (prop.startsWith("-") || prop.startsWith("--")) return null;
@@ -64,6 +70,7 @@ function validateDeclaration(property, valueAst, atruleName = null) {
       : atruleName === "font-face" || (atruleName === "page" && ["size", "bleed"].includes(prop))
       ? csstree.lexer.matchAtruleDescriptor(atruleName, prop, valueAst)
       : csstree.lexer.matchProperty(prop, valueAst);
+    if (match.matched && prop === "font-family" && atruleName !== "font-face" && needsFallback(valueAst)) return "缺少通用字族";
     const error = match.error?.message;
     // The lexer cannot evaluate custom properties; this is not invalid CSS.
     return error?.includes("Matching for a tree with var() is not supported") ? null : error || null;
@@ -252,6 +259,12 @@ function repairDeclarationValue(property, value, atruleName = null) {
   }
   if (prop === "font-family") {
     if (/^[+-]?\d+(?:\.\d+)?$/.test(raw)) return null;
+    try {
+      const ast = csstree.parse(raw, { context: "value" });
+      if (csstree.lexer.matchProperty(prop, ast).matched) {
+        return atruleName !== "font-face" && needsFallback(ast) ? raw + ",serif" + important : value;
+      }
+    } catch { /* 交由下方既有規則修復。 */ }
     const candidate = raw
       .replace(/^\s*,\s*/, "")
       .replace(/(?:^|,)\s*(?:inherit|initial|unset|revert(?:-layer)?)\s*(?=,|$)/gi, "")
@@ -261,7 +274,12 @@ function repairDeclarationValue(property, value, atruleName = null) {
       .replace(/,+$/, "");
     if (candidate !== raw) {
       try {
-        if (!validateDeclaration(prop, csstree.parse(candidate, { context: "value" }), atruleName)) return candidate + important;
+        const ast = csstree.parse(candidate, { context: "value" });
+        if (atruleName === "font-face") {
+          if (!validateDeclaration(prop, ast, atruleName)) return candidate + important;
+        } else if (csstree.lexer.matchProperty(prop, ast).matched) {
+          return candidate + (needsFallback(ast) ? ",serif" : "") + important;
+        }
       } catch { /* Keep malformed family lists for the validation report. */ }
     }
   }
@@ -355,9 +373,22 @@ function repairDeclarationValue(property, value, atruleName = null) {
   return value;
 }
 
+function inlineDeclarations(style) {
+  const source = normalizeCssText(style);
+  try {
+    return csstree.parse(source, { context: "declarationList", positions: true }).children.toArray()
+      .flatMap(node => {
+        const raw = source.slice(node.loc.start.offset, node.loc.end.offset).replace(/;\s*$/, "");
+        // 孤立引號會吞掉後續宣告，僅拆開無結尾引號的損壞字型值。
+        const broken = /^(font-family\s*:\s*["']);\s*([\w-]+\s*:[^"'\\]*)$/i.exec(raw);
+        return broken ? [broken[1], ...broken[2].split(";")] : [raw];
+      });
+  } catch { return null; }
+}
+
 export function analyzeDeclarationList(style, options = {}) {
   const issues = [];
-  for (const raw of normalizeCssText(style).split(";")) {
+  for (const raw of inlineDeclarations(style) ?? [style]) {
     const decl = raw.trim();
     if (!decl || !decl.includes(":")) continue;
     const [propertyPart, ...valueParts] = decl.split(":");
@@ -385,20 +416,16 @@ export function analyzeDeclarationList(style, options = {}) {
 
 export function fixDeclarationList(style) {
   const kept = [];
-  const source = normalizeCssText(style);
-  let declarations;
-  try {
-    declarations = csstree.parse(source, { context: "declarationList", positions: true }).children.toArray()
-      .map(node => source.slice(node.loc.start.offset, node.loc.end.offset).replace(/;\s*$/, ""));
-  } catch { return style; } // 無法辨識邊界時保留原值回報，不拆開字串或URL。
+  const declarations = inlineDeclarations(style);
+  if (!declarations) return style;
   for (const raw of declarations) {
     const decl = raw.trim();
     if (!decl || !decl.includes(":")) continue;
     const [propertyPart, ...valueParts] = decl.split(":");
     const property = propertyPart.trim();
     const value = valueParts.join(":").trim();
+    if (/^font-family$/i.test(property) && /^["']$/.test(value)) continue;
     if (!property || !value) continue;
-    if (ENTITY_FRAGMENT_RE.test(value)) continue;
     const separated = splitSwallowedDeclaration(property, value);
     if (separated) {
       kept.push(...separated.filter(decl => !isDeniedDeclaration(decl.split(":")[0], decl.split(":")[1]) && !hasUnsafeUrl(decl)));

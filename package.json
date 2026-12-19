@@ -1,6 +1,6 @@
 {
   "name": "epub-css-fixer",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "EPUB CSS 檢查與安全修復 CLI",
   "type": "module",
   "bin": {

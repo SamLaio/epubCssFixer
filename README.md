@@ -4,7 +4,7 @@
 
 適合在 EPUB 結構修復後檢查樣式，並提供 JSON 給批次流程判讀。OPF、目錄與 XHTML 結構修復請用 epub223。
 
-目前版本：**0.2.1**。版本異動見 [CHANGELOG](CHANGELOG.md)。
+目前版本：**0.3.0**。版本異動見 [CHANGELOG](CHANGELOG.md)。
 
 ## 安裝與快速開始
 
@@ -21,7 +21,13 @@ node .\bin\epub-css-fixer.js scan-epub .\book.epub --json
 node .\bin\epub-css-fixer.js fix-epub .\book.epub -o .\book.fixed.epub --json
 ```
 
+需要配合 Calibre 的 `no-descending-specificity` 檢查時，可使用 `fix-epub input.epub -o output.epub --sort-specificity --json`。此選項僅在可完整判定的簡單選擇器間穩定排序，保留同權重原順序、宣告與 `!important`；不跨越 at-rule 或未知／函式選擇器。另將相鄰且完整相同的選擇器規則依序串接宣告，保留 fallback 與優先權，不跨其他規則或條件邊界、不合併巢狀內容。有效 CSS 不刪除，無法安全處理的規則仍保留供外部檢查。
+
 保留原檔，輸出路徑請與輸入分開。修復後重新掃描，並用外部 EPUBCheck 檢查整本書。
+
+同一連續規則區段內完全相同的選擇器與宣告，也會只保留最後一份，以維持其對中間規則的級聯結果；不跨條件或未知節點清理。
+
+分隔的相同選擇器若前段只有文字裝飾宣告，且可證明中間規則不衝突，也可依原宣告順序合併。遇到 `all` 重設、文字裝飾 shorthand／vendor 別名衝突、不同優先權、動態值或條件邊界即保留，不任意搬動其他屬性。
 
 ## 四個操作
 
@@ -54,6 +60,8 @@ node .\bin\epub-css-fixer.js --version
 
 掃描涵蓋 `.css`、無副檔名且明確宣告 `@charset "utf-8";` 的有效UTF-8文字，以及 `.html`／`.htm`／`.xhtml` 的內嵌及行內樣式。其他無副檔名檔案不猜成CSS；一般 `.css` 則按UTF-8讀取。行內樣式只讀取真正標籤的屬性，不把跳脫HTML範例、註解或程式字串當成樣式。
 
+掃描與修復行內 `style` 時，會先解碼一次 XML 的五種預定義實體（`&quot;`、`&apos;`、`&amp;`、`&lt;`、`&gt;`）及十進位、十六進位字元參照。例如 `&amp;quot;` 只解碼為字面文字 `&quot;`。宣告未變時保留原屬性，改寫時再依屬性語法轉義。
+
 `fix`／`fix-epub` 必須指定 `-o`（亦支援 `--output`）；目標已存在時會覆寫，並沒有自動備份。即使結果仍有問題，也可能已寫出修復檔。一般CSS修復還可能改變格式、空白或註解，因此 `changed: true` 不等於修正了錯誤。
 
 已知閱讀器私有的 `ireader-text-indent`、`kindle-text-indent` 與多看 `duokan-drop-caps-style` 宣告會清除；標準 `text-indent`、`initial-letter` 保留，不把私有數值改寫成標準排版，也不泛化清除未知擴充。
@@ -62,9 +70,21 @@ node .\bin\epub-css-fixer.js --version
 
 單一長度中數值與單位間誤插的空白（例如 `font-size:1.6 em`）只在原值無效、合併後完整通過屬性驗證時修復；不套用於多值、函式、字串、自訂屬性或未知單位。
 
+掃描靜態 `font-family` 清單時回報缺少通用字族，修復時在末尾加上 `serif`，保留字型順序與優先權。略過字型描述符、變數及全域關鍵字。
+
 字型 `src` 尾端的非法 `,none` 或裸寫 `,gfont`／`,mfont` 只在移除後仍有合法來源時清理；合法的 `local(gfont)`、字串及一般 font-family 保留。未知來源仍回報，單獨的 `src:none` 沿用既有無效宣告清理。
 
 僅含完整 class 巢狀規則的 `:root` 會展開為等價的 `:root .class` 後代選擇器，保留選擇器優先度；外層含宣告、`&`、相對選擇器或未知值時不猜測展開。宣告區塊中獨立且沒有值的 `text` 匯出殘片會移除，字串與自訂屬性的內容保留。
+
+### 移除指定命名字型
+
+只有明確要求時才啟用，例如：
+
+```powershell
+node bin/epub-css-fixer.js fix-epub input.epub -o output.epub --remove-font-family Tahoma --remove-font-family "Microsoft Yahei" --remove-font-family Simsun --json
+```
+
+僅移除 `font-family` 清單中的指定家族，保留未指定的其他字型及通用家族；清單清空時刪除該宣告。預設不改字型選擇，不移除 font-face 描述子、字型檔或 font 縮寫；不猜測哪些字型不適合特定書籍。JSON 的 `removedFontFamilies` 記錄移除的家族次數。
 
 ## 建議處理順序
 

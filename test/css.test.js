@@ -968,3 +968,27 @@ test("移除無效 ultra-narrower，保留合法寬度與未知值", () => {
   }
   assert.match(fixCss('p{font-stretch:unknown-width}').css,/unknown-width/);
 });
+
+test("通用字族補在靜態清單末端，保留字型順序與優先權", () => {
+  const css = 'p{font-family:"A,B",Arial,"serif"!important}';
+  assert.equal(analyzeCss(css).issues[0].message, "缺少通用字族");
+  const out = fixCss(css).css;
+  assert.equal(out, 'p{font-family:"A,B",Arial,"serif",serif!important}');
+  assert.equal(fixCss(out).css, out);
+  assert.match(fixDeclarationList("font-family:Arial!important"), /Arial,serif!important/);
+  for (const value of ["inherit","initial","revert-layer","unset","var(--font)","Arial,SANS-SERIF","system-ui","ui-serif"]) {
+    const input = "p{font-family:" + value + "}";
+    assert.equal(fixCss(input).css, input);
+    assert.ok(analyzeCss(input).ok);
+  }
+  assert.equal(fixCss('@font-face{font-family:"Book";src:url(a.otf)}').css, '@font-face{font-family:"Book";src:url(a.otf)}');
+});
+
+test("@font-face 修復破損的單一字族，不補通用字族或猜測多字族", () => {
+  for (const value of [',Book', 'Book,', 'Book,inherit', 'Book']) {
+    const result = fixCss('@font-face{font-family:' + value + ';src:url(a.otf)}p{font-family:Book}');
+    assert.equal(result.css, '@font-face{font-family:Book;src:url(a.otf)}p{font-family:Book,serif}');
+    assert.ok(result.ok);
+  }
+  assert.equal(fixCss('@font-face{font-family:Book,Other;src:url(a.otf)}').ok, false);
+});

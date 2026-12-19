@@ -13,7 +13,7 @@ Usage:
   epub-css-fixer check input.css [--json]
   epub-css-fixer fix input.css -o output.css [--json]
   epub-css-fixer scan-epub input.epub [--json]
-  epub-css-fixer fix-epub input.epub -o output.epub [--json]
+  epub-css-fixer fix-epub input.epub -o output.epub [--json] [--remove-font-family NAME ...] [--sort-specificity]
   epub-css-fixer --version
 `;
   (exitCode ? console.error : console.log)(text);
@@ -80,7 +80,14 @@ async function main() {
     if (basename(input) === basename(output) && input === output) {
       throw new Error("輸入與輸出 EPUB 不可為同一路徑");
     }
-    printResult(await fixEpub(input, output), json);
+    const removeFontFamilies = [];
+    for (let i = 0; i < args.length; i++) {
+      if (args[i] !== '--remove-font-family') continue;
+      const value = args[++i];
+      if (!value || value.startsWith('--')) throw new Error('--remove-font-family 必須指定家族名稱');
+      removeFontFamilies.push(value);
+    }
+    printResult(await fixEpub(input, output, { removeFontFamilies, sortSpecificity: args.includes("--sort-specificity") }), json);
     return;
   }
 

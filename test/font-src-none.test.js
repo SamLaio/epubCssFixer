@@ -18,7 +18,7 @@ test('字型來源僅清除有效fallback尾端的gfont或mfont殘片',()=>{
     assert.equal(out.ok,true);
     assert.match(out.css,/src:local\("a"\)!important/);
     assert.match(out.css,/--src:gfont/);
-    assert.match(out.css,/font-family:mfont;content:"gfont"/);
+    assert.match(out.css,/font-family:mfont,serif;content:"gfont"/);
     assert.equal(fixCss(out.css).css,out.css);
     assert.equal(fixCss(`@font-face{font-family:a;src:broken,${suffix}}`).ok,false);
     assert.equal(fixCss(`@font-face{font-family:a;src:${suffix}}`).ok,false);
