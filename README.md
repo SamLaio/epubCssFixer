@@ -4,14 +4,15 @@
 
 適合在 EPUB 結構修復後檢查樣式，並提供 JSON 給批次流程判讀。OPF、目錄與 XHTML 結構修復請用 epub223。
 
-目前版本：**0.3.0**。版本異動見 [CHANGELOG](CHANGELOG.md)。
+目前版本：[**0.3.1**](https://github.com/SamLaio/epubCssFixer/releases/tag/v0.3.1)。版本異動見 [CHANGELOG](CHANGELOG.md)。
 
 ## 安裝與快速開始
 
 需要 Node.js 20 以上。在專案根目錄安裝相依套件並掃描 EPUB：
 
 ```powershell
-pnpm install
+pnpm install --frozen-lockfile
+node .\bin\epub-css-fixer.js --version
 node .\bin\epub-css-fixer.js scan-epub .\book.epub --json
 ```
 
@@ -94,9 +95,11 @@ node bin/epub-css-fixer.js fix-epub input.epub -o output.epub --remove-font-fami
 
 EPUBCheck 不是本工具的執行依賴；CSS 掃描通過也不代表 OPF、目錄、連結或閱讀器版面正確。
 
-## 開發與授權
+## 測試與授權
 
-測試：`node --test`（或 `npm test`）。CLI 在 `bin/epub-css-fixer.js`，CSS 核心在 `src/css.js`，EPUB 處理在 `src/epub.js`。授權 GPL-3.0-or-later，見 [LICENSE](LICENSE)。
+測試：`node --test`（或 `npm test`）。CLI 在 `bin/epub-css-fixer.js`，CSS 核心在 `src/css.js`，EPUB 處理在 `src/epub.js`。
+
+本版採用 GNU 通用公眾授權條款第 3 版（`GPL-3.0-only`），全文見 [LICENSE](LICENSE)。既有版本請參照該版隨附的授權聲明。
 
 ## 第三方來源與致謝
 
@@ -108,7 +111,7 @@ EPUBCheck 不是本工具的執行依賴；CSS 掃描通過也不代表 OPF、�
 | [JSZip／Stuart Knightley、David Duponchel、Franz Buchinger、António Afonso 與貢獻者](https://github.com/Stuk/jszip) | EPUB ZIP 讀寫 | MIT 或 GPL v3 雙重授權 |
 | [Node.js](https://nodejs.org/) | 執行環境與內建測試工具 | Node.js 自身及所含元件依各自授權 |
 
-套件版本見 `package.json` 與鎖定檔；轉遞相依的署名及授權保留於各套件。本專案 GPL-3.0-or-later 不取代這些原有聲明。
+套件版本見 `package.json` 與鎖定檔；轉遞相依的署名及授權保留於各套件。本專案 GPL-3.0-only 不取代這些原有聲明。
 
 ### 規範與相容性參考
 
